@@ -1,3 +1,4 @@
+import sys
 import importlib
 from pathlib import Path
 
@@ -127,7 +128,12 @@ EXPECTED = {
 @pytest.mark.parametrize("number", sorted(EXPECTED))
 def test_pregunta(number, monkeypatch):
     monkeypatch.syspath_prepend(str(ACTIVITY_DIR))
-    module = importlib.import_module(f"{CODE_DIR.name}.pregunta_{number}")
+    module_name = f"{CODE_DIR.name}.pregunta_{number}"
+    module = sys.modules.get(module_name)
+    if module is not None:
+        importlib.reload(module)
+    else:
+        module = importlib.import_module(module_name)
     function = getattr(module, f"pregunta_{number}")
 
     assert function() == EXPECTED[number]

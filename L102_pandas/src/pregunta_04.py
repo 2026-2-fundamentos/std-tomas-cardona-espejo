@@ -1,5 +1,11 @@
+from pathlib import Path
+import pandas as pd
+
+DATA_PATH = Path(__file__).resolve().parent.parent / "data" / "tbl0.tsv"
+
+
 def pregunta_04():
-    """
+  """
     Usando `data/tbl0.tsv`, calcule el promedio de la columna `c2` para cada
     categoría de la columna `c1`. Retorne una Serie de Pandas cuyo índice son
     las categorías, en orden alfabético, y cuyos valores son los promedios.
@@ -12,5 +18,5 @@ def pregunta_04():
         C    5.4000
         ...
     """
-
-    raise NotImplementedError
+  df = pd.read_csv(DATA_PATH, sep="\t")
+  return df.groupby("c1")["c2"].mean().sort_index()

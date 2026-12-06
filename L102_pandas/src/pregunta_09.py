@@ -1,5 +1,11 @@
+from pathlib import Path
+import pandas as pd
+
+DATA_PATH = Path(__file__).resolve().parent.parent / "data" / "tbl0.tsv"
+
+
 def pregunta_09():
-    """
+  """
     Retorne la tabla `data/tbl0.tsv` completa con una columna adicional
     llamada `year`, al final, que contenga el año de la fecha de la columna
     `c3` como un texto de cuatro caracteres.
@@ -12,5 +18,6 @@ def pregunta_09():
         2    2  B   5  1998-05-02  1998
         ...
     """
-
-    raise NotImplementedError
+  df = pd.read_csv(DATA_PATH, sep="\t")
+  df["year"] = df["c3"].str[:4]
+  return df

@@ -1,5 +1,11 @@
+from pathlib import Path
+import pandas as pd
+
+DATA_PATH = Path(__file__).resolve().parent.parent / "data" / "tbl1.tsv"
+
+
 def pregunta_11():
-    """
+  """
     En `data/tbl1.tsv`, cada valor de la columna `c0` aparece en varias
     filas, una por cada letra de la columna `c4`. Construya un DataFrame con
     una fila por cada valor de `c0`, en orden ascendente, y las columnas `c0`
@@ -14,5 +20,9 @@ def pregunta_11():
         2    2  a,c,e,f
         ...
     """
-
-    raise NotImplementedError
+  df = pd.read_csv(DATA_PATH, sep="\t")
+  return (
+      df.groupby("c0", as_index=False)["c4"]
+      .agg(lambda s: ",".join(sorted(s)))
+      .sort_values("c0", ignore_index=True)
+  )

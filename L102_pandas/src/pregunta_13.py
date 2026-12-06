@@ -1,5 +1,11 @@
+from pathlib import Path
+import pandas as pd
+
+DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+
+
 def pregunta_13():
-    """
+  """
     Combine las tablas `data/tbl0.tsv` y `data/tbl2.tsv` usando la columna
     `c0`, que ambas comparten. Luego, sume los valores de la columna `c5b`
     para cada categoría de la columna `c1`. Retorne una Serie de Pandas cuyo
@@ -14,5 +20,7 @@ def pregunta_13():
         C     81
         ...
     """
-
-    raise NotImplementedError
+  tbl0 = pd.read_csv(DATA_DIR / "tbl0.tsv", sep="\t")
+  tbl2 = pd.read_csv(DATA_DIR / "tbl2.tsv", sep="\t")
+  merged = pd.merge(tbl0, tbl2, on="c0")
+  return merged.groupby("c1")["c5b"].sum().sort_index()

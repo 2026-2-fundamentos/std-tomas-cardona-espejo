@@ -1,53 +1,140 @@
+from pathlib import Path
 import pandas as pd
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+DATA_PATH = BASE_DIR / "data" / "superstore_orders.csv.gz"
+SUBMISSION_DIR = BASE_DIR / "submission"
+
+DISCOUNT_ORDER = ["0%", "1%-5%", "6%-10%", "más de 10%"]
+
+
+def _to_numeric(series: pd.Series) -> pd.Series:
+  if pd.api.types.is_numeric_dtype(series):
+    return series
+  cleaned = (
+      series.astype(str)
+      .str.strip()
+      .str.replace("$", "", regex=False)
+      .str.replace("%", "", regex=False)
+      .str.replace(",", ".", regex=False)
+  )
+  return pd.to_numeric(cleaned, errors="coerce")
+
+
+def _classify_discount(discount: pd.Series) -> pd.Series:
+  return pd.cut(
+      discount,
+      bins=[float("-inf"), 0.0, 0.05, 0.10, float("inf")],
+      right=True,
+      labels=DISCOUNT_ORDER,
+  )
 
 
 def pregunta_01() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """
-    Una cadena de suministros de oficina vende mucho, pero la gerencia
-    sospecha que parte de esas ventas no deja utilidad. El archivo
-    `data/superstore_orders.csv.gz` tiene una fila por línea de pedido, con
-    el número de pedido (`Order ID`), las ventas (`Sales`), la utilidad
-    (`Profit`), el descuento aplicado (`Discount`, como proporción), el
-    segmento del cliente (`Customer Segment`) y la categoría del producto
-    (`Product Category`). Una utilidad negativa significa que la línea se
-    vendió con pérdida.
+  df = pd.read_csv(DATA_PATH, compression="gzip", sep=None, engine="python")
 
-    Use estas definiciones:
+  # Limpieza de espacios en nombres de columnas y valores de texto
+  df.columns = df.columns.str.strip()
+  for col in ["Order ID", "Customer Segment", "Product Category"]:
+    if col in df.columns:
+      df[col] = df[col].astype(str).str.strip()
 
-    - Margen (`profit_margin`): utilidad sobre ventas.
-    - Línea con pérdida: una línea cuya utilidad es negativa.
-    - `loss_line_rate`: la proporción de líneas con pérdida.
-    - `lost_profit`: la suma de las pérdidas de las líneas con pérdida,
-      escrita como número positivo.
-    - Rango de descuento (`discount_band`): `0%` si no hubo descuento,
-      `1%-5%` si fue mayor que 0 y hasta 5 %, `6%-10%` si fue mayor que 5 % y
-      hasta 10 %, y `más de 10%` en otro caso.
+  # Conversión numérica robusta
+  for col in ["Sales", "Profit", "Discount"]:
+    df[col] = _to_numeric(df[col])
 
-    Genere tres archivos en `submission/`, sin el índice de Pandas y con las
-    columnas en el orden indicado:
+  df = df.dropna(subset=["Sales", "Profit", "Discount"]).copy()
 
-    1. `profitability_summary.csv`, con una sola fila: `lines` (cantidad de
-       líneas), `orders` (pedidos distintos), `sales`, `profit`,
-       `profit_margin`, `loss_lines` (cantidad de líneas con pérdida),
-       `loss_line_rate` y `lost_profit`.
+  df["is_loss"] = df["Profit"] < 0
+  df["loss_amount"] = (-df["Profit"]).where(df["is_loss"], 0.0)
+  df["discount_band"] = _classify_discount(df["Discount"])
 
-    2. `discount_summary.csv`, con una fila por rango de descuento, en el
-       orden en que se definieron arriba: `discount_band`, `lines`, `sales`,
-       `profit`, `profit_margin`, `loss_line_rate` y `lost_profit`.
+  # 1. profitability_summary.csv
+  lines = int(len(df))
+  orders = int(df["Order ID"].nunique())
+  sales = float(df["Sales"].sum())
+  profit = float(df["Profit"].sum())
+  loss_lines = int(df["is_loss"].sum())
+  lost_profit = float(df["loss_amount"].sum())
 
-    3. `priority_segments.csv`, con los cinco segmentos segmento–categoría
-       que más utilidad pierden: `Customer Segment`, `Product Category`,
-       `lines`, `sales`, `profit`, `profit_margin` y `lost_profit`. Considere
-       solamente segmentos con al menos 100 líneas y ordénelos por
-       `lost_profit` de mayor a menor.
+  profitability_summary = pd.DataFrame([{
+      "lines": lines,
+      "orders": orders,
+      "sales": sales,
+      "profit": profit,
+      "profit_margin": profit / sales if sales != 0 else 0.0,
+      "loss_lines": loss_lines,
+      "loss_line_rate": loss_lines / lines if lines != 0 else 0.0,
+      "lost_profit": lost_profit,
+  }])
 
-    La función también debe retornar las tres tablas, en el mismo orden.
+  # 2. discount_summary.csv
+  discount_summary = (
+      df.groupby("discount_band", observed=False)
+      .agg(
+          lines=("Order ID", "size"),
+          sales=("Sales", "sum"),
+          profit=("Profit", "sum"),
+          loss_lines=("is_loss", "sum"),
+          lost_profit=("loss_amount", "sum"),
+      )
+      .reindex(DISCOUNT_ORDER)
+      .reset_index()
+  )
+  discount_summary["profit_margin"] = (
+      discount_summary["profit"] / discount_summary["sales"]
+  )
+  discount_summary["loss_line_rate"] = (
+      discount_summary["loss_lines"] / discount_summary["lines"]
+  )
+  discount_summary = discount_summary[[
+      "discount_band",
+      "lines",
+      "sales",
+      "profit",
+      "profit_margin",
+      "loss_line_rate",
+      "lost_profit",
+  ]]
 
-    Ejemplo del formato de `discount_summary.csv`:
+  # 3. priority_segments.csv
+  segments = (
+      df.groupby(["Customer Segment", "Product Category"], as_index=False)
+      .agg(
+          lines=("Order ID", "size"),
+          sales=("Sales", "sum"),
+          profit=("Profit", "sum"),
+          lost_profit=("loss_amount", "sum"),
+      )
+  )
+  segments = segments[segments["lines"] >= 100].copy()
+  segments["profit_margin"] = segments["profit"] / segments["sales"]
+  priority_segments = (
+      segments.sort_values("lost_profit", ascending=False)
+      .head(5)[
+          [
+              "Customer Segment",
+              "Product Category",
+              "lines",
+              "sales",
+              "profit",
+              "profit_margin",
+              "lost_profit",
+          ]
+      ]
+      .reset_index(drop=True)
+  )
 
-        discount_band,lines,sales,profit,profit_margin,loss_line_rate,...
-        0%,166,170539.05,29472.3789,0.1728,0.488,...
-        ...
-    """
+  # Guardar archivos
+  SUBMISSION_DIR.mkdir(parents=True, exist_ok=True)
+  profitability_summary.to_csv(
+      SUBMISSION_DIR / "profitability_summary.csv", index=False
+  )
+  discount_summary.to_csv(
+      SUBMISSION_DIR / "discount_summary.csv", index=False
+  )
+  priority_segments.to_csv(
+      SUBMISSION_DIR / "priority_segments.csv", index=False
+  )
 
-    raise NotImplementedError
+  return profitability_summary, discount_summary, priority_segments
